@@ -1,0 +1,84 @@
+---
+title: "NOAA_Storm_Analysis"
+author: "Lani Kegler"
+date: "2026-12-01"
+output: pdf_document
+---
+
+# Severe weather events across the United States pose substantial risks to public health infrastructure, and regional economies. This report analyzes the 2024 National Oceanic and Atmosphere Administration (NOAA) Storm Events Database by integrating event details, location records, and fatality logs through automated data ingestion, cleaning, and economic unit conversion, we evaluate severe weather patterns across four core dimensions: human casualties, geographic distribution by state, seasonal frequency by month, and total financial property and crop damage. 
+
+# Data Processing
+
+# 1. Loading Required Libraries
+
+```{r load-packages}
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(patchwork)
+library(scales)
+
+```
+
+# 2. Downloading and Joining Raw NOAA Data sets
+
+```{r load and join data, cache=TRUE}
+
+details_file <- "StormEvents_details-ftp_v1.0_d2024_c20261119.csv.gz"
+fatalities_file <- "StormEvents_fatalities-ftp_v1.0_d2024_c20261119.csv.gz"
+locations_file <- "StormEvents_locations-ftp_v1.0_d2024_c20261119.csv.gz"
+
+# Read the raw compressed CSV files directly into R
+storm_details <- read.csv(details_file, stringsAsFactors = FALSE)
+storm_fatalities <- read.csv(fatalities_file, stringsAsFactors = FALSE)
+storm_locations <- read.csv(locations_file, stringsAsFactors = FALSE)
+
+# Summarize locations and fatalities by EVENT_ID prior to joining to prevent row duplication
+loc_summary <- storm_locations %>%
+  group_by(EVENT_ID) %>%
+  summarise(
+    location_count = n(),
+    avg_lat = mean(LATITUDE, na.rm = TRUE),
+    avg_lon = mean(LONGITUDE, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+fat_summary <- storm_fatalities %>%
+  group_by(EVENT_ID) %>%
+  summarise(
+    recorded_fatality_rows = n(),
+    .groups = "drop"
+  )
+
+# Join all three datasets by EVENT_ID and export the combined dataset
+StormEvents_joined_data <- storm_details %>%
+  left_join(loc_summary, by = "EVENT_ID") %>%
+  left_join(fat_summary, by = "EVENT_ID")
+
+write.csv(StormEvents_joined_data, "StormEvents_joined_data.csv", row.names = FALSE)
+dim(StormEvents_joined_data)
+
+```
+
+#3. Data Transformations and Cleaning
+```{r clean-data}
+
+# Helper function to convert NOAA damage strings into numeric dollars
+
+parse_damage <- function(x){
+  x <- trimws(toupper(x))
+  num < - suppressWarnings(as.numeric(gsub("[KMB]", "", x)))
+  multplier <- case_when(
+    grepl("K$", x) ~ 1e3,
+    grepl("M$", x) ~ 1e6,
+    grepl("B$", x) ~ 1e9,
+    TRUE ~ 1
+  )
+  result <- num * multplier
+  ifelse(is.na(result), 0, result)
+  
+}
+```
+
+
