@@ -4,7 +4,7 @@ An exploratory data analysis of the 2024 U.S. National Oceanic and Atmospheric A
 
 ## Live Report
 
-Published RPubs Analysis: [View Full HTML Report on RPubs](https://rpubs.com)
+Published RPubs Analysis: [View Full HTML Report on RPubs](https://rpubs.com/keg23/1480339)
 
 ## Repository Files
 
