@@ -1,13 +1,19 @@
 ---
-title: "NOAA_Storm_Analysis"
+title: "Public Health and Economic Impacts of 2024 U.S. Severe Weather Events"
 author: "Lani Kegler"
 date: "2026-12-01"
-output: pdf_document
+output: html_document
 ---
 
-# Severe weather events across the United States pose substantial risks to public health infrastructure, and regional economies. This report analyzes the 2024 National Oceanic and Atmosphere Administration (NOAA) Storm Events Database by integrating event details, location records, and fatality logs through automated data ingestion, cleaning, and economic unit conversion, we evaluate severe weather patterns across four core dimensions: human casualties, geographic distribution by state, seasonal frequency by month, and total financial property and crop damage. 
+
+
+# Synopsis:
+
+An analysis of the 2024 NOAA Storm Events Database shows that extreme heat and severe storms drove the highest human and economic tolls across the United States. Excessive Heat was the deadliest hazard with 253 fatalities, followed by Heat with 219 deaths, Flash Flood with 118 deaths, and Tropical Storm with 78 deaths, while Tornadoes ranked first in injuries ahead of Heat with 173 injuries and Thunderstorm wind. Event frequency varied widely by geography, with Texas, Oklahoma, California, Kansas and Illinois recording the highest total number of severe weather events. Seasonally, convective hazards like Thunderstorm Wind and Hail peaked during the warmer months, whereas Drought peaked in November. Economically, Hurricanes generated the largest losses overall and caused $1.51 billion in crop damage alone.
 
 # Data Processing
+
+All data loading and cleaning steps are performed within this R Markdown document starting from the raw 2024 NOAA Storm Events CSV files ('details', 'fatalities, and 'locations') without external processing. We read the mentioned files into R, summarize locations and fatalities by 'EVENT_ID to avoid duplicate rows, and merge them into a single data set. Finally, we sum direct and indirect casualties, convert property and crop damage codes ('K', 'M', 'B') into numeric dollar values, and order month names chronologically.
 
 # 1. Loading Required Libraries
 
@@ -23,18 +29,18 @@ library(scales)
 
 # 2. Downloading and Joining Raw NOAA Data sets
 
-```{r load and join data, cache=TRUE}
+```{r load and join data}
 
-details_file <- "StormEvents_details-ftp_v1.0_d2024_c20261119.csv.gz"
-fatalities_file <- "StormEvents_fatalities-ftp_v1.0_d2024_c20261119.csv.gz"
-locations_file <- "StormEvents_locations-ftp_v1.0_d2024_c20261119.csv.gz"
+details_file <- "StormEvents_details-ftp_v1.0_d2024_c20261119.csv"
+fatalities_file <- "StormEvents_fatalities-ftp_v1.0_d2024_c20261119.csv"
+locations_file <- "StormEvents_locations-ftp_v1.0_d2024_c20261119.csv"
 
 # Read the raw compressed CSV files directly into R
 storm_details <- read.csv(details_file, stringsAsFactors = FALSE)
 storm_fatalities <- read.csv(fatalities_file, stringsAsFactors = FALSE)
 storm_locations <- read.csv(locations_file, stringsAsFactors = FALSE)
 
-# Summarize locations and fatalities by EVENT_ID prior to joining to prevent row duplication
+# Group locations by EVENT_ID so rows don't duplicate
 loc_summary <- storm_locations %>%
   group_by(EVENT_ID) %>%
   summarise(
@@ -51,7 +57,7 @@ fat_summary <- storm_fatalities %>%
     .groups = "drop"
   )
 
-# Join all three datasets by EVENT_ID and export the combined dataset
+# Join all three data sets by EVENT_ID and export the combined data set
 StormEvents_joined_data <- storm_details %>%
   left_join(loc_summary, by = "EVENT_ID") %>%
   left_join(fat_summary, by = "EVENT_ID")
@@ -61,14 +67,16 @@ dim(StormEvents_joined_data)
 
 ```
 
-#3. Data Transformations and Cleaning
+
+### 3. Data Transformations and Cleaning
+
 ```{r clean-data}
 
 # Helper function to convert NOAA damage strings into numeric dollars
 
 parse_damage <- function(x){
   x <- trimws(toupper(x))
-  num < - suppressWarnings(as.numeric(gsub("[KMB]", "", x)))
+  num <- suppressWarnings(as.numeric(gsub("[KMB]", "", x)))
   multplier <- case_when(
     grepl("K$", x) ~ 1e3,
     grepl("M$", x) ~ 1e6,
@@ -79,6 +87,208 @@ parse_damage <- function(x){
   ifelse(is.na(result), 0, result)
   
 }
+
+# Apply transformations
+
+storm_clean <- StormEvents_joined_data %>%
+  mutate(
+    # Total casualties (direct and indirect)
+    total_deaths = coalesce(DEATHS_DIRECT, 0) + coalesce(DEATHS_INDIRECT,0),
+    total_injuries = coalesce(INJURIES_DIRECT,0) + coalesce(INJURIES_INDIRECT,0),
+    total_casualties = total_deaths + total_injuries,
+    
+    # Numeric property and crop damage
+    prop_dmg_usd = parse_damage(DAMAGE_PROPERTY),
+    crop_dmg_usd = parse_damage(DAMAGE_CROPS),
+    total_dmg_usd = prop_dmg_usd + crop_dmg_usd,
+    
+    # Chronological month factor
+    MONTH_NAME = factor(MONTH_NAME, levels = month.name)
+  )
+
+
+summary(storm_clean[, c("total_deaths", "total_injuries", "total_dmg_usd")])
+```
+
+Interpretation: In the parse_damage() function, missing or blank damage estimates (NA) were converted to 0 so that dollar amounts could be summed across all storm events without NA propagation. Because a missing estimate in the NOAA database indicates unrecorded damage rather than confirmed zero-dollar loss, the resulting property and crop damage totals likely underestimate the true economic impact of 2024 severe weather events. 
+
+------------------------------------------------------------------------
+
+### Results
+
+### Question 1: Which types of Events are most harmful to population health?
+
+To evaluate public health impacts across the United States, we aggregate both total fatalities (direct and indirect) and total injuries (direct and indirect) by 'EVENT_TYPE'.
+
+```{r Q1-health impact}
+
+health_impact <- storm_clean %>% group_by(EVENT_TYPE) %>% summarise( Deaths = sum(total_deaths), Injuries = sum(total_injuries), Total_casualties = sum(total_casualties), .groups = "drop" )
+
+top_deaths <- health_impact %>% arrange(desc(Deaths)) %>% slice_head(n = 10)
+top_injuries <- health_impact %>% arrange(desc(Injuries)) %>% slice_head(n = 10)
+
+p1 <- ggplot(top_deaths, aes(x = reorder(EVENT_TYPE, Deaths), y = Deaths)) +
+geom_col(fill = "#b22222") + 
+coord_flip() + labs(title = "Top 10 Event Types By Fatalities (2024)", x = NULL, y = "Total Deaths (Direct and Indirect)") +
+theme_minimal()
+
+p2 <- ggplot(top_injuries, aes(x = reorder(EVENT_TYPE, Injuries), y = Injuries)) + 
+geom_col(fill = "#b22222") + 
+coord_flip() + labs(title = "Top 10 Event Types by Injuries (2024)", x = NULL, y = "Total Injuries (Direct and Indirect)"
+) +
+theme_minimal()
+
+# Figure 1: Combined two-panel plot
+
+p1 + p2 + plot_annotation( title = "Figure 1: Severe Weather Events Most Harmful to U.S. Population Health", caption = "Source: NOAA Storm Events Database (2024)"
+
+)
+```
+
+Interpretation: Heat related hazards caused the highest number of fatalities in 2024, led by Excessive Heat with 253 deaths and Heat with 219 deaths, followed by Flash Flood with 118 deaths and Tropical Storm with 78 deaths, while Tornadoes ranked fifth with 53 deaths. For non-fatal injuries, Tornadoes caused the most harm overall, with Heat ranking second at 173 injuries ahead of Thunderstorm Wind.
+
+------------------------------------------------------------------------
+
+### Question 2: Which Types of Events Occur Most Frequently in Which States?
+
+Next, we identify the top U.S. states/ territories by overall severe weather volume and examine the composition of the most frequent event types within those states.
+
+```{r Q2 - State Events}
+
+# Identify top 10 states by total event count
+
+top_states <- storm_clean %>%
+  count(STATE, sort = TRUE) %>%
+  slice_head(n = 10) %>%
+  pull(STATE)
+  
+# Identify top 5 event types overall; group remaining types as "Other"
+
+top_5_events <- storm_clean %>%
+  count(EVENT_TYPE, sort = TRUE) %>%
+  slice_head(n = 5) %>%
+  pull(EVENT_TYPE)
+
+
+state_event_summary <- storm_clean %>%
+  filter(STATE %in% top_states) %>%
+  mutate(Event_Category = ifelse(EVENT_TYPE %in% top_5_events, EVENT_TYPE, "Other")) %>%
+  count(STATE, Event_Category)
+
+# Figure 2: Stacked horizontal bar chart of event types across top 10 states
+
+ggplot(state_event_summary, aes(x = reorder(STATE, n , sum), y = n, fill = Event_Category)) + 
+  geom_col() + 
+  coord_flip() +
+  scale_y_continuous(labels = comma) +
+  scale_fill_brewer(palette = "Set2") +
+  labs(
+    title = "Figure 2: Most Frequent Storm Event Types Across Top 10 States (2024)",
+    subtitle = "Breakdown of the top 5 nationwide event categories vs. all other events",
+    x = NULL,
+    y = "Number of Recorded Events",
+    fill = "Event Type",
+    caption = "Source: NOAA Storm Events Database (2024)"
+  ) +
+  theme_minimal()
+
+```
+
+```{r Q2- All States Table}
+
+storm_clean %>%
+  filter(STATE %in% c(toupper(state.name), "DISTRICT OF COLUMBIA")) %>%
+  count(STATE, EVENT_TYPE) %>%
+  group_by(STATE) %>%
+  slice_max(n, n = 1) %>%
+  knitr::kable(
+    col.names = c("State", "Most Frequent Event Type", "Event Count"),
+    caption = "Table 1: Most Frequent Weather Event Type by State (2024)"
+  )
+
 ```
 
 
+Interpretation: Severe weather events were concentrated across both the Central Plains and the West Coast, with Texas, Oklahoma, California, Kansas, and Illinois experiencing the highest event counts in 2024, while Nebraska ranked ninth. Looking across all 50 states and the District of Columbia shows that Thunderstorm Wind and Hail are the most frequent primary hazards nationwide.
+
+
+### Question 3: Which Types of Events Are Characterized by Which Months?
+
+To help emergency managers anticipate seasonal shifts, we examine the monthly distribution of the six most common severe weather event types across the calendar.
+
+```{r Q3 - montly seasonality}
+
+top_6_events <- storm_clean %>%
+  count(EVENT_TYPE, sort = TRUE) %>%
+  slice_head(n = 6) %>%
+  pull(EVENT_TYPE)
+
+monthly_events <- storm_clean %>%
+filter(EVENT_TYPE %in% top_6_events, !is.na(MONTH_NAME)) %>%
+count(MONTH_NAME, EVENT_TYPE)
+
+# Figure 3: Seasonal Profile by Event Type
+
+ggplot(monthly_events, aes(x = MONTH_NAME, y = n, group = EVENT_TYPE, color = EVENT_TYPE)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 2) +
+  facet_wrap(~ EVENT_TYPE, scales = "free_y", ncol = 2) + 
+  scale_x_discrete(labels = month.abb) +
+  scale_y_continuous(labels = comma) +
+  labs(
+    title = "Figure 3: Monthly Seasonality of Major Storm Event Types (2024)",
+    subtitle = "Note: Y-axes are scaled independently to highlight seasonal peaks per hazard",
+    x = "Month",
+    y = "Event Count",
+    caption = "Source: NOAA Storm Events Database (2024)") +
+  theme_minimal() +
+  theme(legend.position = "none", axis.text.x = element_text(angle = 45, hjust = 1))
+  
+
+```
+
+Interpretation: Monthly trends across the top six event types which are Thunderstorm Wind, Hail, Flash Flood, High Wind, Winter Weather, and Drought. They highlight distinct seasonal patterns throughout 2024. Convective storms like Thunderstorm Wind, Hail, and Flash Flood surged during the spring and summer months, Winter Weather and High Wind were more prominent during colder months, and Drought peaked late in the year during November.
+
+### Question 4(Custom Research Question): Which Event Types Cause the Greatest Economic Damage (Property vs.Crops)?
+
+Beyond human casualties, municipal planners must budget for infrastructure recover and agricultural; relief. Here, we investigate which event types produce the highest combined economic losses and how those losses split between property damage and crop damage.
+
+```{r Q4 - Economic damage}
+
+econ_summary <- storm_clean %>%
+group_by(EVENT_TYPE) %>%
+  summarise(
+  Property_Damage = sum(prop_dmg_usd),
+  Crop_Damage = sum(crop_dmg_usd),
+  Total_Damage = sum(total_dmg_usd),
+  .groups = "drop"
+  ) %>%
+  arrange(desc(Total_Damage)) %>%
+  slice_head(n = 10)
+
+econ_long <- econ_summary %>%
+select(EVENT_TYPE, Property_Damage, Crop_Damage) %>%
+pivot_longer(cols = c(Property_Damage, Crop_Damage), names_to = "Damage_Type", values_to = "USD")%>%
+mutate(Damage_Type = recode(Damage_Type, "Property_Damage" = "Property Damage", "Crop_Damage" = "Crop Damage"))
+
+# Figure 4: Economic Losses by Event Type
+
+ggplot(econ_long, aes(x = reorder(EVENT_TYPE, USD,sum), y = USD / 1e9, fill = Damage_Type)) +
+geom_col() +
+coord_flip() +
+scale_y_continuous(labels = dollar_format(suffix = "B")) +
+scale_fill_manual(values = c("Property Damage" = "#2c3e50", "Crop Damage" = "#27ae60")) +
+labs(
+  title = "Figure 4: Top 10 Storm Event Types by Economic Damage in the U.S. (2024)",
+  subtitle = "Combined property and crop losses in Billions of USD",
+  x = NULL,
+  y = "Estimated Economic Loss (Billions of USD)",
+  fill = "Loss Category",
+  caption = "Source: NOAA Storm Event Database (2024)"
+) + 
+  theme_minimal()
+
+
+```
+
+Interpretation: Hurricanes dominated total economic losses in 2024 and accounted for by far the largest agricultural impact at $1.51 billion in crop damage. Unlike high-frequency convective storms, major tropical systems generated concentrated, multi-billion-dollar property damage and crop losses, whereas Drought did not rank among the top ten hazards for total combined damage.
