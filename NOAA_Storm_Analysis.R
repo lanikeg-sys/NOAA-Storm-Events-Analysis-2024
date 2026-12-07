@@ -1,4 +1,4 @@
-## ----load-packages------------------------------------------------------------------------------------
+## ----load-packages-----------------------------------------------------------------
 
 library(dplyr)
 library(tidyr)
@@ -8,7 +8,7 @@ library(scales)
 
 
 
-## ----load and join data-------------------------------------------------------------------------------
+## ----load and join data------------------------------------------------------------
 
 details_file <- "StormEvents_details-ftp_v1.0_d2024_c20261119.csv"
 fatalities_file <- "StormEvents_fatalities-ftp_v1.0_d2024_c20261119.csv"
@@ -36,7 +36,7 @@ fat_summary <- storm_fatalities %>%
     .groups = "drop"
   )
 
-# Join all three data setsby EVENT_ID and export the combined data set
+# Join all three data sets by EVENT_ID and export the combined data set
 StormEvents_joined_data <- storm_details %>%
   left_join(loc_summary, by = "EVENT_ID") %>%
   left_join(fat_summary, by = "EVENT_ID")
@@ -46,7 +46,7 @@ dim(StormEvents_joined_data)
 
 
 
-## ----clean-data---------------------------------------------------------------------------------------
+## ----clean-data--------------------------------------------------------------------
 
 # Helper function to convert NOAA damage strings into numeric dollars
 
@@ -86,7 +86,7 @@ storm_clean <- StormEvents_joined_data %>%
 summary(storm_clean[, c("total_deaths", "total_injuries", "total_dmg_usd")])
 
 
-## ----Q1-health impact---------------------------------------------------------------------------------
+## ----Q1-health impact--------------------------------------------------------------
 
 health_impact <- storm_clean %>% group_by(EVENT_TYPE) %>% summarise( Deaths = sum(total_deaths), Injuries = sum(total_injuries), Total_casualties = sum(total_casualties), .groups = "drop" )
 
@@ -111,7 +111,7 @@ p1 + p2 + plot_annotation( title = "Figure 1: Severe Weather Events Most Harmful
 )
 
 
-## ----Q2 - State Events--------------------------------------------------------------------------------
+## ----Q2 - State Events-------------------------------------------------------------
 
 # Identify top 10 states by total event count
 
@@ -152,7 +152,21 @@ ggplot(state_event_summary, aes(x = reorder(STATE, n , sum), y = n, fill = Event
 
 
 
-## ----Q3 - montly seasonality--------------------------------------------------------------------------
+## ----Q2- All States Table----------------------------------------------------------
+
+storm_clean %>%
+  filter(STATE %in% c(toupper(state.name), "DISTRICT OF COLUMBIA")) %>%
+  count(STATE, EVENT_TYPE) %>%
+  group_by(STATE) %>%
+  slice_max(n, n = 1) %>%
+  knitr::kable(
+    col.names = c("State", "Most Frequent Event Type", "Event Count"),
+    caption = "Table 1: Most Frequent Weather Event Type by State (2024)"
+  )
+
+
+
+## ----Q3 - montly seasonality-------------------------------------------------------
 
 top_6_events <- storm_clean %>%
   count(EVENT_TYPE, sort = TRUE) %>%
@@ -183,7 +197,7 @@ ggplot(monthly_events, aes(x = MONTH_NAME, y = n, group = EVENT_TYPE, color = EV
 
 
 
-## ----Q4 - Economic damage-----------------------------------------------------------------------------
+## ----Q4 - Economic damage----------------------------------------------------------
 
 econ_summary <- storm_clean %>%
 group_by(EVENT_TYPE) %>%
@@ -212,7 +226,7 @@ labs(
   title = "Figure 4: Top 10 Storm Event Types by Economic Damage in the U.S. (2024)",
   subtitle = "Combined property and crop losses in Billions of USD",
   x = NULL,
-  y = "Estimated Economic Loss (Billiond of USD)",
+  y = "Estimated Economic Loss (Billions of USD)",
   fill = "Loss Category",
   caption = "Source: NOAA Storm Event Database (2024)"
 ) + 
